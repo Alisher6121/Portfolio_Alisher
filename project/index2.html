@@ -1,0 +1,325 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>Bot Shooter</title>
+  <style>
+    /* (same styles from before, unchanged) */
+    * {
+      margin: 0;
+      padding: 0;
+      box-sizing: border-box;
+    }
+    body {
+      font-family: Arial, sans-serif;
+      background: linear-gradient(135deg, #2c3e50, #34495e);
+      color: white;
+      overflow: hidden;
+      user-select: none;
+    }
+    #gameContainer {
+      position: relative;
+      width: 100vw;
+      height: 100vh;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+    }
+    #gameCanvas {
+      border: 3px solid #ecf0f1;
+      background: linear-gradient(45deg, #34495e, #2c3e50);
+      cursor: crosshair;
+      width: 1400px;
+      height: 900px;
+    }
+    #ui {
+      position: absolute;
+      top: 20px;
+      left: 20px;
+      z-index: 10;
+      background: rgba(0, 0, 0, 0.7);
+      padding: 15px;
+      border-radius: 10px;
+      font-size: 18px;
+    }
+    #powerUps {
+      position: absolute;
+      top: 20px;
+      right: 20px;
+      z-index: 10;
+      background: rgba(0, 0, 0, 0.7);
+      padding: 15px;
+      border-radius: 10px;
+      font-size: 16px;
+    }
+    .power-up-btn {
+      display: block;
+      width: 100%;
+      background: #27ae60;
+      color: white;
+      border: none;
+      padding: 10px;
+      margin: 5px 0;
+      border-radius: 5px;
+      cursor: pointer;
+      font-size: 14px;
+      transition: background 0.3s;
+    }
+    .power-up-btn:hover {
+      background: #219a52;
+    }
+    .power-up-btn:disabled {
+      background: #555;
+      cursor: not-allowed;
+    }
+    #startScreen,
+    #gameOverScreen {
+      position: absolute;
+      top: 0;
+      left: 0;
+      width: 100%;
+      height: 100%;
+      background: rgba(0, 0, 0, 0.9);
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      align-items: center;
+      z-index: 100;
+    }
+    #gameOverScreen {
+      display: none;
+    }
+    .screen-title {
+      font-size: 48px;
+      margin-bottom: 20px;
+      color: #e74c3c;
+      text-shadow: 2px 2px 4px rgba(0, 0, 0, 0.5);
+    }
+    .screen-text {
+      font-size: 20px;
+      margin-bottom: 30px;
+      text-align: center;
+      line-height: 1.5;
+    }
+    .btn {
+      background: #e74c3c;
+      color: white;
+      border: none;
+      padding: 15px 30px;
+      font-size: 20px;
+      border-radius: 5px;
+      cursor: pointer;
+      transition: background 0.3s;
+    }
+    .btn:hover {
+      background: #c0392b;
+    }
+    #instructions {
+      position: absolute;
+      bottom: 20px;
+      left: 50%;
+      transform: translateX(-50%);
+      background: rgba(0, 0, 0, 0.7);
+      padding: 10px 20px;
+      border-radius: 5px;
+      font-size: 16px;
+      text-align: center;
+    }
+  </style>
+</head>
+<body>
+  <div id="gameContainer">
+    <div id="ui">
+      <div>Wave: <span id="wave">1</span></div>
+      <div>Score: <span id="score">0</span></div>
+      <div>Bots Left: <span id="botsLeft">0</span></div>
+    </div>
+    <div id="powerUps">
+      <div>Power-ups:</div>
+      <button id="bombBtn" class="power-up-btn" onclick="useBomb()" disabled>Bomb (0)</button>
+      <button id="greenBtn" class="power-up-btn" onclick="activateGreen()" disabled>Green Bounce (0)</button>
+      <button id="blueBtn" class="power-up-btn" onclick="activateBlue()" disabled>Blue Splash (0)</button>
+      <button id="whiteBtn" class="power-up-btn" onclick="activateWhite()" disabled>White Boss (0)</button>
+    </div>
+    <canvas id="gameCanvas" width="1400" height="900"></canvas>
+    <div id="instructions">
+      Move: WASD or Arrow Keys | Shoot: Click to aim | Power-ups drop from killed bots!
+    </div>
+    <div id="startScreen">
+      <h1 class="screen-title">🎯 Bot Shooter</h1>
+      <div class="screen-text">
+        Fight against waves of bots!<br>
+        • Bots die in one hit, so do you<br>
+        • Each wave adds more bots<br>
+        • Infinite bullets - shoot freely<br>
+        • Collect bomb and multishot power-ups!
+      </div>
+      <button class="btn" onclick="startGame()">Start Game</button>
+    </div>
+    <div id="gameOverScreen">
+      <h1 class="screen-title">💀 Game Over!</h1>
+      <div class="screen-text">
+        Final Wave: <span id="finalWave">1</span><br/>
+        Final Score: <span id="finalScore">0</span>
+      </div>
+      <button class="btn" onclick="restartGame()">Try Again</button>
+    </div>
+  </div>
+
+  <script>
+    const canvas = document.getElementById('gameCanvas');
+    const ctx = canvas.getContext('2d');
+
+    let gameState = 'start';
+    let gameLoop;
+
+    let player = {
+      x: canvas.width/2,
+      y: canvas.height/2,
+      size: 20,
+      speed: 5,
+      color: '#3498db'
+    };
+
+    let bots = [];
+    let bullets = [];
+    let pickupItems = [];
+    let wave = 1;
+    let score = 0;
+
+    let keys = {};
+    let mousePos = { x: 0, y: 0 };
+    let isMousePressed = false;
+    let shootingInterval = null;
+
+    document.addEventListener('keydown', (e) => keys[e.key.toLowerCase()] = true);
+    document.addEventListener('keyup', (e) => keys[e.key.toLowerCase()] = false);
+
+    canvas.addEventListener('mousedown', e => {
+      if (gameState === 'playing' && e.button === 0) {
+        e.preventDefault();
+        isMousePressed = true;
+        mousePos.x = e.offsetX;
+        mousePos.y = e.offsetY;
+        shoot(mousePos.x, mousePos.y); // FIXED: uses current position
+        startShooting();
+      }
+    });
+    canvas.addEventListener('mouseup', e => {
+      if (e.button === 0) {
+        e.preventDefault();
+        isMousePressed = false;
+        stopShooting();
+      }
+    });
+    document.addEventListener('mouseup', e => {
+      if (e.button === 0) {
+        isMousePressed = false;
+        stopShooting();
+      }
+    });
+    canvas.addEventListener('mousemove', e => {
+      mousePos.x = e.offsetX;
+      mousePos.y = e.offsetY;
+    });
+    canvas.addEventListener('mouseleave', () => {
+      isMousePressed = false;
+      stopShooting();
+    });
+
+    function startShooting() {
+      if (shootingInterval) return;
+      shootingInterval = setInterval(() => {
+        if (gameState === 'playing' && isMousePressed) {
+          shoot(mousePos.x, mousePos.y);
+        }
+      }, 100);
+    }
+    function stopShooting() {
+      clearInterval(shootingInterval);
+      shootingInterval = null;
+    }
+
+    function shoot(targetX, targetY) {
+      const dx = targetX - player.x;
+      const dy = targetY - player.y;
+      const dist = Math.sqrt(dx*dx + dy*dy);
+      if (dist === 0) return;
+      bullets.push({
+        x: player.x,
+        y: player.y,
+        dx: (dx/dist)*10,
+        dy: (dy/dist)*10,
+        size: 6,
+        color: '#f1c40f'
+      });
+    }
+
+    function startGame() {
+      document.getElementById('startScreen').style.display = 'none';
+      gameState = 'playing';
+      resetGame();
+      gameLoop = setInterval(update, 1000/60);
+    }
+    function restartGame() {
+      document.getElementById('gameOverScreen').style.display = 'none';
+      gameState = 'playing';
+      resetGame();
+      gameLoop = setInterval(update, 1000/60);
+    }
+    function resetGame() {
+      player.x = canvas.width/2;
+      player.y = canvas.height/2;
+      bots = [];
+      bullets = [];
+      pickupItems = [];
+      wave = 1;
+      score = 0;
+      spawnWave();
+    }
+    function spawnWave() {
+      bots = [];
+      for (let i=0; i<wave; i++) {
+        bots.push({
+          x: Math.random()*canvas.width,
+          y: Math.random()*canvas.height,
+          size: 20,
+          color: '#e74c3c'
+        });
+      }
+    }
+    function update() {
+      if (keys['w'] || keys['arrowup']) player.y -= player.speed;
+      if (keys['s'] || keys['arrowdown']) player.y += player.speed;
+      if (keys['a'] || keys['arrowleft']) player.x -= player.speed;
+      if (keys['d'] || keys['arrowright']) player.x += player.speed;
+
+      bullets.forEach(b => {
+        b.x += b.dx;
+        b.y += b.dy;
+      });
+
+      draw();
+    }
+    function draw() {
+      ctx.clearRect(0,0,canvas.width,canvas.height);
+      ctx.fillStyle = player.color;
+      ctx.beginPath();
+      ctx.arc(player.x,player.y,player.size/2,0,Math.PI*2);
+      ctx.fill();
+      ctx.strokeStyle = 'white';
+      ctx.beginPath();
+      ctx.moveTo(player.x,player.y);
+      ctx.lineTo(player.x+(mousePos.x-player.x)/20,player.y+(mousePos.y-player.y)/20);
+      ctx.stroke();
+      bullets.forEach(b => {
+        ctx.fillStyle = b.color;
+        ctx.beginPath();
+        ctx.arc(b.x,b.y,b.size/2,0,Math.PI*2);
+        ctx.fill();
+      });
+    }
+  </script>
+</body>
+</html>
